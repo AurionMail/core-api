@@ -62,6 +62,7 @@ func main() {
 	vaultHandler := handlers.NewVaultHandler(database)
 	wksHandler := handlers.NewWKSHandler(database)
 	treeHandler := handlers.NewTreeHandler(database)
+	validationChainHandler := handlers.NewValidationChainHandler(database)
 
 	r.Get("/.well-known/openpgpkey/hu/{hash}", wksHandler.GetPublicKey)
 	r.Get("/.well-known/openpgpkey/{domain}/hu/{hash}", wksHandler.GetPublicKey)
@@ -106,6 +107,11 @@ func main() {
 		r.Post("/api/internal/opaque/set", authHandler.SetOpaque)
 		r.Post("/api/internal/opaque/get", authHandler.GetOpaque)
 		r.Post("/api/internal/bridge/secret", bridgeHandler.InternalPushSecret)
+		r.Get("/api/internal/validation-chains", validationChainHandler.List)
+		r.Post("/api/internal/validation-chains", validationChainHandler.Create)
+		r.Post("/api/internal/validation-chains/verify", validationChainHandler.VerifyAndConsume)
+		r.Patch("/api/internal/validation-chains/{id}/disable", validationChainHandler.Disable)
+		r.Delete("/api/internal/validation-chains/{id}", validationChainHandler.Delete)
 	})
 
 	// 4. Start server

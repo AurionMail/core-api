@@ -49,3 +49,17 @@ CREATE TABLE IF NOT EXISTS user_tree (
 );
 
 CREATE INDEX IF NOT EXISTS idx_message_cache_user_id ON user_message_cache(user_id);
+
+CREATE TABLE IF NOT EXISTS validation_chains (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    validation_chain TEXT NOT NULL UNIQUE,
+    comment TEXT NOT NULL DEFAULT '',
+    usage_count INTEGER NOT NULL DEFAULT 0 CHECK (usage_count >= 0),
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    max_usage INTEGER CHECK (max_usage IS NULL OR max_usage > 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_validation_chains_enabled
+    ON validation_chains (enabled);
