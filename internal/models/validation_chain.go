@@ -248,6 +248,37 @@ func (r *ValidationChainRepository) Disable(ctx context.Context, id uuid.UUID) (
 	return updated, nil
 }
 
+// Enable sets enabled = true for the specified validation chain ID.
+func (r *ValidationChainRepository) Enable(ctx context.Context, id uuid.UUID) (ValidationChain, error) {
+	const query = `
+		UPDATE validation_chains
+		SET enabled = TRUE,
+		    updated_at = NOW()
+		WHERE id = $1
+		RETURNING id, validation_chain, comment, usage_count, enabled, max_usage, created_at, updated_at
+	`
+
+	var updated ValidationChain
+	err := r.pool.QueryRow(ctx, query, id).Scan(
+		&updated.ID,
+		&updated.ValidationChain,
+		&updated.Comment,
+		&updated.UsageCount,
+		&updated.Enabled,
+		&updated.MaxUsage,
+		&updated.CreatedAt,
+		&updated.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ValidationChain{}, ErrValidationChainNotFound
+		}
+		return ValidationChain{}, fmt.Errorf("enable validation chain: %w", err)
+	}
+
+	return updated, nil
+}
+
 // Delete permanently removes a validation chain record by ID.
 func (r *ValidationChainRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	const query = `DELETE FROM validation_chains WHERE id = $1`

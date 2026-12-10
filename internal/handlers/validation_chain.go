@@ -138,6 +138,26 @@ func (h *ValidationChainHandler) Disable(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, updated)
 }
 
+func (h *ValidationChainHandler) Enable(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid id format")
+		return
+	}
+
+	updated, err := h.repo.Enable(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, models.ErrValidationChainNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to enables validation chain")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, updated)
+}
+
 // Delete handles DELETE /api/internal/validation-chains/{id}
 func (h *ValidationChainHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))

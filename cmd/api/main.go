@@ -111,6 +111,7 @@ func main() {
 		r.Post("/api/internal/validation-chains", validationChainHandler.Create)
 		r.Post("/api/internal/validation-chains/verify", validationChainHandler.VerifyAndConsume)
 		r.Patch("/api/internal/validation-chains/{id}/disable", validationChainHandler.Disable)
+		r.Patch("/api/internal/validation-chains/{id}/enable", validationChainHandler.Enable)
 		r.Delete("/api/internal/validation-chains/{id}", validationChainHandler.Delete)
 	})
 
