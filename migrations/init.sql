@@ -11,7 +11,9 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE INDEX IF NOT EXISTS idx_users_wkd_hash ON users(wkd_hash);
 
 ALTER TABLE users 
-    ADD COLUMN IF NOT EXISTS opaque_record TEXT;
+    ADD COLUMN IF NOT EXISTS opaque_record TEXT,
+    ADD COLUMN IF NOT EXISTS state TEXT,
+    ADD COLUMN IF NOT EXISTS unlock_code TEXT;
 
 CREATE TABLE IF NOT EXISTS user_vault (
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -63,3 +65,13 @@ CREATE TABLE IF NOT EXISTS validation_chains (
 
 CREATE INDEX IF NOT EXISTS idx_validation_chains_enabled
     ON validation_chains (enabled);
+
+CREATE TABLE IF NOT EXISTS user_trust (
+    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    proxy_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (owner_id, proxy_id),
+    CONSTRAINT chk_user_trust_not_self CHECK (owner_id <> proxy_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_trust_proxy_id ON user_trust (proxy_id);

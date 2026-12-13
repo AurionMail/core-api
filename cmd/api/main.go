@@ -63,6 +63,7 @@ func main() {
 	wksHandler := handlers.NewWKSHandler(database)
 	treeHandler := handlers.NewTreeHandler(database)
 	validationChainHandler := handlers.NewValidationChainHandler(database)
+	proxyHandler := handlers.NewProxyHandler(database)
 
 	r.Get("/.well-known/openpgpkey/hu/{hash}", wksHandler.GetPublicKey)
 	r.Get("/.well-known/openpgpkey/{domain}/hu/{hash}", wksHandler.GetPublicKey)
@@ -99,6 +100,12 @@ func main() {
 		r.Delete("/api/vault/cache", vaultHandler.ClearMessageCache)
 		r.Delete("/api/vault/cache/messages", vaultHandler.DeleteCachedMessages)
 		r.Post("/api/bridge/secret", bridgeHandler.PushSecret)
+
+		r.Get("/api/proxies", proxyHandler.ListProxies)
+		r.Post("/api/proxies", proxyHandler.AddProxy)
+		r.Delete("/api/proxies", proxyHandler.RemoveProxy)
+		r.Post("/api/proxies/hold", proxyHandler.HoldAccount)
+		r.Post("/api/proxies/regenerate-code", proxyHandler.RegenerateUnlockCode)
 	})
 
 	// Internal routes
@@ -113,6 +120,7 @@ func main() {
 		r.Patch("/api/internal/validation-chains/{id}/disable", validationChainHandler.Disable)
 		r.Patch("/api/internal/validation-chains/{id}/enable", validationChainHandler.Enable)
 		r.Delete("/api/internal/validation-chains/{id}", validationChainHandler.Delete)
+		r.Post("/api/internal/proxies/verify-code", proxyHandler.VerifyUnlockCode)
 	})
 
 	// 4. Start server

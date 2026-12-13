@@ -42,6 +42,7 @@ type getOpaqueRequest struct {
 
 type getOpaqueResponse struct {
 	Opaque string `json:"opaque"`
+	State  string `json:"state"`
 }
 
 func (h *AuthHandler) SetOpaque(w http.ResponseWriter, r *http.Request) {
@@ -96,8 +97,9 @@ func (h *AuthHandler) GetOpaque(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var opaqueRecord string
-	query := `SELECT opaque_record FROM users WHERE username = $1`
-	err := h.DB.Pool.QueryRow(r.Context(), query, req.Username).Scan(&opaqueRecord)
+	var state string
+	query := `SELECT opaque_record, state FROM users WHERE username = $1`
+	err := h.DB.Pool.QueryRow(r.Context(), query, req.Username).Scan(&opaqueRecord, &state)
 
 	if err == pgx.ErrNoRows || opaqueRecord == "" {
 		http.Error(w, `{"error":"User or OPAQUE record not found"}`, http.StatusNotFound)
@@ -111,6 +113,7 @@ func (h *AuthHandler) GetOpaque(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(getOpaqueResponse{
 		Opaque: opaqueRecord,
+		State:  state,
 	})
 }
 
@@ -171,9 +174,17 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.GetUserIDFromContext(r.Context())
 
 	var user models.User
-	query := `SELECT id, username, created_at FROM users WHERE id = $1`
-	err := h.DB.Pool.QueryRow(r.Context(), query, userID).Scan(&user.ID, &user.Username, &user.CreatedAt)
+	query := `
+		SELECT id, username, created_at, COALESCE(state, 'active')
+		FROM users
+		WHERE id = $1`
 
+	err := h.DB.Pool.QueryRow(r.Context(), query, userID).Scan(
+		&user.ID,
+		&user.Username,
+		&user.CreatedAt,
+		&user.State,
+	)
 	if err != nil {
 		log.Printf("Error when retrieving user %s (%s)", userID, err)
 		http.Error(w, `{"error":"Error retrieving user"}`, http.StatusInternalServerError)

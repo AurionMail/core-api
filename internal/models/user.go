@@ -10,4 +10,6 @@ type User struct {
 	CreatedAt    time.Time `json:"createdAt"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 	TokenVersion int       `json:"tokenVersion"`
+	State        string    `json:"state"`
+	UnlockCode   string    `json:"unlockCode"`
 }
