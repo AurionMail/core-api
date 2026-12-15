@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS user_message_cache (
     PRIMARY KEY (user_id, message_id)
 );
 
+ALTER TABLE user_message_cache 
+    ADD COLUMN IF NOT EXISTS key_record_id TEXT;
+
 CREATE TABLE IF NOT EXISTS user_plugins_data (
     user_id UUID REFERENCES users(id) ON DELETE CASCADE,
     plugin_id VARCHAR(255) NOT NULL,
