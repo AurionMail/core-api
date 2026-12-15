@@ -515,9 +515,22 @@ func (h *ProxyHandler) VerifyUnlockCode(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	const nextState = "pending_password_reset"
+	_, err = h.DB.Pool.Exec(r.Context(), `
+		UPDATE users
+		SET state = $1,
+		    unlock_code = NULL,
+		    updated_at = NOW()
+		WHERE id = $2`, nextState, targetID)
+	if err != nil {
+		log.Printf("VerifyUnlockCode failed to update state for user %s: %v", targetID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update user state")
+		return
+	}
+
 	writeJSON(w, http.StatusOK, VerifyUnlockCodeResponse{
 		Valid: true,
-		State: currentState,
+		State: nextState,
 	})
 }
 

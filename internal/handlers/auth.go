@@ -63,10 +63,16 @@ func (h *AuthHandler) SetOpaque(w http.ResponseWriter, r *http.Request) {
 	wkdHash := wks.HashLocalPart(req.Username)
 
 	query := `
-		INSERT INTO users (username, wkd_hash, opaque_record)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (username) 
-		DO UPDATE SET opaque_record = EXCLUDED.opaque_record, updated_at = NOW()`
+		INSERT INTO users (username, wkd_hash, opaque_record, state)
+		VALUES ($1, $2, $3, 'active')
+		ON CONFLICT (username)
+		DO UPDATE SET
+			opaque_record = EXCLUDED.opaque_record,
+			state = CASE
+				WHEN users.state IS DISTINCT FROM 'active' THEN 'active'
+				ELSE users.state
+			END,
+			updated_at = NOW()`
 
 	_, err := h.DB.Pool.Exec(r.Context(), query, req.Username, wkdHash, req.Opaque)
 	if err != nil {
