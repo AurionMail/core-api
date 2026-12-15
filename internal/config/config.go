@@ -9,15 +9,19 @@ import (
 )
 
 type Config struct {
-	Port           string
-	Env            string
-	DBConn         string
-	JWTSecret      string
-	LDAPURL        string
-	LDAPBaseDN     string
-	LDAPUserAttr   string
-	AllowedOrigins []string
-	InternalSecret string
+	Port            string
+	Env             string
+	DBConn          string
+	JWTSecret       string
+	LDAPURL         string
+	LDAPBaseDN      string
+	LDAPUserAttr    string
+	AllowedOrigins  []string
+	InternalSecret  string
+	JMAPURL         string
+	JMAPToken       string
+	CryptPadDataDir string
+	MailDomain      string
 }
 
 func Load() (*Config, error) {
@@ -42,15 +46,19 @@ func Load() (*Config, error) {
 	)
 
 	return &Config{
-		Port:           getEnv("PORT", "8080"),
-		Env:            getEnv("ENV", "development"),
-		DBConn:         dbConn,
-		JWTSecret:      getEnv("JWT_SECRET", "super-secret-key-change-in-production"),
-		LDAPURL:        getEnv("LDAP_URL", "ldap://localhost:389"),
-		LDAPBaseDN:     getEnv("LDAP_BASE_DN", "ou=users,dc=aurion,dc=io"),
-		LDAPUserAttr:   getEnv("LDAP_USER_ATTR", "mail"),
-		AllowedOrigins: origins,
-		InternalSecret: getEnv("INTERNAL_SECRET", "internal-secret-key-change-in-production"),
+		Port:            getEnv("PORT", "8080"),
+		Env:             getEnv("ENV", "development"),
+		DBConn:          dbConn,
+		JWTSecret:       getEnv("JWT_SECRET", "super-secret-key-change-in-production"),
+		LDAPURL:         getEnv("LDAP_URL", "ldap://localhost:389"),
+		LDAPBaseDN:      getEnv("LDAP_BASE_DN", "ou=users,dc=aurion,dc=io"),
+		LDAPUserAttr:    getEnv("LDAP_USER_ATTR", "mail"),
+		AllowedOrigins:  origins,
+		InternalSecret:  getEnv("INTERNAL_SECRET", "internal-secret-key-change-in-production"),
+		JMAPURL:         getEnv("STALWART_JMAP_URL", ""),
+		JMAPToken:       getEnv("STALWART_JMAP_TOKEN", ""),
+		CryptPadDataDir: getEnv("CRYPTPAD_DATA_DIR", "/var/lib/cryptpad"),
+		MailDomain:      getEnv("MAIL_DOMAIN", "example.org"),
 	}, nil
 }
 

@@ -1,8 +1,11 @@
 package handlers
 
 import (
+	"aurion-api/internal/config"
+	"aurion-api/internal/cryptpad"
 	"aurion-api/internal/db"
 	"aurion-api/internal/middleware"
+	"aurion-api/internal/stalwart"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -26,11 +29,36 @@ const (
 )
 
 type ProxyHandler struct {
-	DB *db.DB
+	DB       *db.DB
+	Cfg      *config.Config
+	Stalwart *stalwart.Client
+	Cryptpad *cryptpad.CryptPadManager
 }
 
-func NewProxyHandler(database *db.DB) *ProxyHandler {
-	return &ProxyHandler{DB: database}
+func NewProxyHandler(database *db.DB, cfg *config.Config) *ProxyHandler {
+	var stalwartClient *stalwart.Client
+	var cryptpadClient *cryptpad.CryptPadManager
+	if cfg != nil {
+		client, err := stalwart.NewClient(cfg)
+		if err != nil {
+			log.Printf("Warning: Stalwart client not initialized: %v", err)
+		} else {
+			stalwartClient = client
+		}
+		cryptpadclient, err := cryptpad.NewCryptPadManager(cfg)
+		if err != nil {
+			log.Printf("Warning: CryptPad manager not initialized: %v", err)
+		} else {
+			cryptpadClient = cryptpadclient
+		}
+	}
+
+	return &ProxyHandler{
+		DB:       database,
+		Cfg:      cfg,
+		Stalwart: stalwartClient,
+		Cryptpad: cryptpadClient,
+	}
 }
 
 type ProxyAccountInfo struct {
@@ -325,6 +353,17 @@ func (h *ProxyHandler) HoldAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := h.Stalwart.SetUserRoleHeld(r.Context(), targetUsername); err != nil {
+		log.Printf("HoldAccount Stalwart SetUserRoleHeld error for %s (%s): %v", targetID, targetUsername, err)
+		writeJSONError(w, http.StatusBadGateway, "Account held locally, but failed to update Stalwart role")
+		return
+	}
+	if err := h.Cryptpad.HoldPinnedFiles(targetUsername); err != nil {
+		log.Printf("HoldAccount CryptPad SetUserRoleHeld error for %s (%s): %v", targetID, targetUsername, err)
+		writeJSONError(w, http.StatusBadGateway, "Account held locally, but failed to update CryptPad")
+		return
+	}
+
 	writeJSON(w, http.StatusOK, UnlockCodeResponse{
 		UserID:     targetID,
 		Username:   targetUsername,
@@ -461,6 +500,18 @@ func (h *ProxyHandler) VerifyUnlockCode(w http.ResponseWriter, r *http.Request) 
 			State:  currentState,
 			Reason: "Invalid unlock code",
 		})
+		return
+	}
+
+	// If we reach here, the unlock code is valid. We can unlock mail account
+	if err := h.Stalwart.SetUserRoleUser(r.Context(), req.TargetUsername); err != nil {
+		log.Printf("HoldAccount Stalwart SetUserRoleUser error for %s (%s): %v", targetID, req.TargetUsername, err)
+		writeJSONError(w, http.StatusBadGateway, "Account held locally, but failed to update Stalwart role")
+		return
+	}
+	if err := h.Cryptpad.RestoreFromHold(req.TargetUsername); err != nil {
+		log.Printf("HoldAccount CryptPad SetUserRoleHeld error for %s (%s): %v", targetID, req.TargetUsername, err)
+		writeJSONError(w, http.StatusBadGateway, "Account held locally, but failed to update CryptPad role")
 		return
 	}
 

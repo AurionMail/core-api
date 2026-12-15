@@ -63,7 +63,7 @@ func main() {
 	wksHandler := handlers.NewWKSHandler(database)
 	treeHandler := handlers.NewTreeHandler(database)
 	validationChainHandler := handlers.NewValidationChainHandler(database)
-	proxyHandler := handlers.NewProxyHandler(database)
+	proxyHandler := handlers.NewProxyHandler(database, cfg)
 
 	r.Get("/.well-known/openpgpkey/hu/{hash}", wksHandler.GetPublicKey)
 	r.Get("/.well-known/openpgpkey/{domain}/hu/{hash}", wksHandler.GetPublicKey)
