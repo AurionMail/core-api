@@ -15,13 +15,13 @@ type Claims struct {
 }
 
 // GenerateToken creates a JWT valid for 10 hours including the token version
-func GenerateToken(userID, email string, tokenVersion int, secret string) (string, error) {
+func GenerateToken(userID, email string, tokenVersion int, secret string, sessionTime int) (string, error) {
 	claims := &Claims{
 		UserID:       userID,
 		Email:        email,
 		TokenVersion: tokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(10 * time.Hour)),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Duration(sessionTime) * time.Hour)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
 		},
 	}

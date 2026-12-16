@@ -22,6 +22,7 @@ type Config struct {
 	JMAPToken       string
 	CryptPadDataDir string
 	MailDomain      string
+	SessionTime     string
 }
 
 func Load() (*Config, error) {
@@ -59,6 +60,7 @@ func Load() (*Config, error) {
 		JMAPToken:       getEnv("STALWART_JMAP_TOKEN", ""),
 		CryptPadDataDir: getEnv("CRYPTPAD_DATA_DIR", "/var/lib/cryptpad"),
 		MailDomain:      getEnv("MAIL_DOMAIN", "example.org"),
+		SessionTime:     getEnv("SESSION_TIME", "744"), // Default to 31 days in hours
 	}, nil
 }
 

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -162,7 +163,13 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 3. JWT token generation
-	token, err := auth.GenerateToken(user.ID, user.Username, user.TokenVersion, h.Cfg.JWTSecret)
+	hours, err := strconv.Atoi(h.Cfg.SessionTime)
+	if err != nil {
+		log.Printf("Invalid SessionTime config %q: %v", h.Cfg.SessionTime, err)
+		http.Error(w, `{"error":"Invalid server configuration"}`, http.StatusInternalServerError)
+		return
+	}
+	token, err := auth.GenerateToken(user.ID, user.Username, user.TokenVersion, h.Cfg.JWTSecret, hours)
 	if err != nil {
 		log.Printf("Error when generating JWT for user %s: %v", username, err)
 		http.Error(w, `{"error":"Error generating token"}`, http.StatusInternalServerError)
@@ -242,7 +249,14 @@ func (h *AuthHandler) LogoutOthers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := auth.GenerateToken(user.ID, user.Username, user.TokenVersion, h.Cfg.JWTSecret)
+	hours, err := strconv.Atoi(h.Cfg.SessionTime)
+	if err != nil {
+		log.Printf("Invalid SessionTime config %q: %v", h.Cfg.SessionTime, err)
+		http.Error(w, `{"error":"Invalid server configuration"}`, http.StatusInternalServerError)
+		return
+	}
+
+	token, err := auth.GenerateToken(user.ID, user.Username, user.TokenVersion, h.Cfg.JWTSecret, hours)
 	if err != nil {
 		log.Printf("Error when generating token for user %s (%s)", user.Username, err)
 		http.Error(w, `{"error":"Error generating token"}`, http.StatusInternalServerError)
