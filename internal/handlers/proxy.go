@@ -68,9 +68,15 @@ type ProxyAccountInfo struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+type ProxyAccountInfoLight struct {
+	ID        uuid.UUID `json:"id"`
+	Username  string    `json:"username"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type ListProxiesResponse struct {
-	ProxyFor []ProxyAccountInfo `json:"proxy_for"` // accounts I can block
-	Proxies  []ProxyAccountInfo `json:"proxies"`   // accounts that can block me
+	ProxyFor []ProxyAccountInfo      `json:"proxy_for"` // accounts I can block
+	Proxies  []ProxyAccountInfoLight `json:"proxies"`   // accounts that can block me
 }
 
 type ProxyMutationRequest struct {
@@ -143,9 +149,9 @@ func (h *ProxyHandler) ListProxies(w http.ResponseWriter, r *http.Request) {
 		proxyFor = append(proxyFor, item)
 	}
 
-	proxies := make([]ProxyAccountInfo, 0)
+	proxies := make([]ProxyAccountInfoLight, 0)
 	rowsBy, err := h.DB.Pool.Query(r.Context(), `
-		SELECT u.id, u.username, COALESCE(u.state, 'active'), ut.created_at
+		SELECT u.id, u.username, ut.created_at
 		FROM user_trust ut
 		JOIN users u ON u.id = ut.proxy_id
 		WHERE ut.owner_id = $1
@@ -158,8 +164,8 @@ func (h *ProxyHandler) ListProxies(w http.ResponseWriter, r *http.Request) {
 	defer rowsBy.Close()
 
 	for rowsBy.Next() {
-		var item ProxyAccountInfo
-		if err := rowsBy.Scan(&item.ID, &item.Username, &item.State, &item.CreatedAt); err != nil {
+		var item ProxyAccountInfoLight
+		if err := rowsBy.Scan(&item.ID, &item.Username, &item.CreatedAt); err != nil {
 			log.Printf("ListProxies scan error: %v", err)
 			writeJSONError(w, http.StatusInternalServerError, "Failed to read proxy data")
 			return
