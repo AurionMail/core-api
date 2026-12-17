@@ -269,3 +269,36 @@ func (h *AuthHandler) LogoutOthers(w http.ResponseWriter, r *http.Request) {
 		User:  user,
 	})
 }
+
+type checkUsernameResponse struct {
+	Exists bool `json:"exists"`
+}
+
+func (h *AuthHandler) CheckUsername(w http.ResponseWriter, r *http.Request) {
+	var username string
+	var req struct {
+		Username string `json:"username"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err == nil {
+		username = strings.ToLower(strings.TrimSpace(req.Username))
+	}
+
+	if username == "" {
+		http.Error(w, `{"error":"username parameter is required"}`, http.StatusBadRequest)
+		return
+	}
+
+	var exists bool
+	query := `SELECT EXISTS(SELECT 1 FROM users WHERE username = $1)`
+	err := h.DB.Pool.QueryRow(r.Context(), query, username).Scan(&exists)
+	if err != nil && err != pgx.ErrNoRows {
+		log.Printf("Error checking username %s: %v", username, err)
+		http.Error(w, `{"error":"Internal server error"}`, http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(checkUsernameResponse{
+		Exists: exists,
+	})
+}

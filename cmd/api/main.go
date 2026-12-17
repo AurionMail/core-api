@@ -70,6 +70,7 @@ func main() {
 
 	// Public routes
 	r.Post("/api/auth/login", authHandler.Login)
+	r.Post("/api/auth/check", authHandler.CheckUsername)
 
 	// Health
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
