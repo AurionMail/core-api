@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -42,6 +43,7 @@ type getOpaqueRequest struct {
 
 type getOpaqueResponse struct {
 	Opaque string `json:"opaque"`
+	State  string `json:"state"`
 }
 
 func (h *AuthHandler) SetOpaque(w http.ResponseWriter, r *http.Request) {
@@ -62,10 +64,16 @@ func (h *AuthHandler) SetOpaque(w http.ResponseWriter, r *http.Request) {
 	wkdHash := wks.HashLocalPart(req.Username)
 
 	query := `
-		INSERT INTO users (username, wkd_hash, opaque_record)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (username) 
-		DO UPDATE SET opaque_record = EXCLUDED.opaque_record, updated_at = NOW()`
+		INSERT INTO users (username, wkd_hash, opaque_record, state)
+		VALUES ($1, $2, $3, 'active')
+		ON CONFLICT (username)
+		DO UPDATE SET
+			opaque_record = EXCLUDED.opaque_record,
+			state = CASE
+				WHEN users.state IS DISTINCT FROM 'active' THEN 'active'
+				ELSE users.state
+			END,
+			updated_at = NOW()`
 
 	_, err := h.DB.Pool.Exec(r.Context(), query, req.Username, wkdHash, req.Opaque)
 	if err != nil {
@@ -96,8 +104,9 @@ func (h *AuthHandler) GetOpaque(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var opaqueRecord string
-	query := `SELECT opaque_record FROM users WHERE username = $1`
-	err := h.DB.Pool.QueryRow(r.Context(), query, req.Username).Scan(&opaqueRecord)
+	var state string
+	query := `SELECT opaque_record, state FROM users WHERE username = $1`
+	err := h.DB.Pool.QueryRow(r.Context(), query, req.Username).Scan(&opaqueRecord, &state)
 
 	if err == pgx.ErrNoRows || opaqueRecord == "" {
 		http.Error(w, `{"error":"User or OPAQUE record not found"}`, http.StatusNotFound)
@@ -111,6 +120,7 @@ func (h *AuthHandler) GetOpaque(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(getOpaqueResponse{
 		Opaque: opaqueRecord,
+		State:  state,
 	})
 }
 
@@ -153,7 +163,13 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 3. JWT token generation
-	token, err := auth.GenerateToken(user.ID, user.Username, user.TokenVersion, h.Cfg.JWTSecret)
+	hours, err := strconv.Atoi(h.Cfg.SessionTime)
+	if err != nil {
+		log.Printf("Invalid SessionTime config %q: %v", h.Cfg.SessionTime, err)
+		http.Error(w, `{"error":"Invalid server configuration"}`, http.StatusInternalServerError)
+		return
+	}
+	token, err := auth.GenerateToken(user.ID, user.Username, user.TokenVersion, h.Cfg.JWTSecret, hours)
 	if err != nil {
 		log.Printf("Error when generating JWT for user %s: %v", username, err)
 		http.Error(w, `{"error":"Error generating token"}`, http.StatusInternalServerError)
@@ -171,9 +187,17 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.GetUserIDFromContext(r.Context())
 
 	var user models.User
-	query := `SELECT id, username, created_at FROM users WHERE id = $1`
-	err := h.DB.Pool.QueryRow(r.Context(), query, userID).Scan(&user.ID, &user.Username, &user.CreatedAt)
+	query := `
+		SELECT id, username, created_at, COALESCE(state, 'active')
+		FROM users
+		WHERE id = $1`
 
+	err := h.DB.Pool.QueryRow(r.Context(), query, userID).Scan(
+		&user.ID,
+		&user.Username,
+		&user.CreatedAt,
+		&user.State,
+	)
 	if err != nil {
 		log.Printf("Error when retrieving user %s (%s)", userID, err)
 		http.Error(w, `{"error":"Error retrieving user"}`, http.StatusInternalServerError)
@@ -225,7 +249,14 @@ func (h *AuthHandler) LogoutOthers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := auth.GenerateToken(user.ID, user.Username, user.TokenVersion, h.Cfg.JWTSecret)
+	hours, err := strconv.Atoi(h.Cfg.SessionTime)
+	if err != nil {
+		log.Printf("Invalid SessionTime config %q: %v", h.Cfg.SessionTime, err)
+		http.Error(w, `{"error":"Invalid server configuration"}`, http.StatusInternalServerError)
+		return
+	}
+
+	token, err := auth.GenerateToken(user.ID, user.Username, user.TokenVersion, h.Cfg.JWTSecret, hours)
 	if err != nil {
 		log.Printf("Error when generating token for user %s (%s)", user.Username, err)
 		http.Error(w, `{"error":"Error generating token"}`, http.StatusInternalServerError)
@@ -236,5 +267,38 @@ func (h *AuthHandler) LogoutOthers(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(LoginResponse{
 		Token: token,
 		User:  user,
+	})
+}
+
+type checkUsernameResponse struct {
+	Exists bool `json:"exists"`
+}
+
+func (h *AuthHandler) CheckUsername(w http.ResponseWriter, r *http.Request) {
+	var username string
+	var req struct {
+		Username string `json:"username"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err == nil {
+		username = strings.ToLower(strings.TrimSpace(req.Username))
+	}
+
+	if username == "" {
+		http.Error(w, `{"error":"username parameter is required"}`, http.StatusBadRequest)
+		return
+	}
+
+	var exists bool
+	query := `SELECT EXISTS(SELECT 1 FROM users WHERE username = $1)`
+	err := h.DB.Pool.QueryRow(r.Context(), query, username).Scan(&exists)
+	if err != nil && err != pgx.ErrNoRows {
+		log.Printf("Error checking username %s: %v", username, err)
+		http.Error(w, `{"error":"Internal server error"}`, http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(checkUsernameResponse{
+		Exists: exists,
 	})
 }

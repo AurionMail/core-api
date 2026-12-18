@@ -66,7 +66,7 @@ func (h *VaultHandler) GetVault(w http.ResponseWriter, r *http.Request) {
 
 	// 2. Retrieve messages from the cache
 	queryCache := `
-        SELECT message_id, encrypted_payload, iv 
+        SELECT message_id, encrypted_payload, key_record_id, iv 
         FROM user_message_cache 
         WHERE user_id = $1`
 
@@ -77,7 +77,7 @@ func (h *VaultHandler) GetVault(w http.ResponseWriter, r *http.Request) {
 	}
 	for cacheRows.Next() {
 		var msg models.CachedMessage
-		if err := cacheRows.Scan(&msg.ID, &msg.EncryptedPayload, &msg.IV); err != nil {
+		if err := cacheRows.Scan(&msg.ID, &msg.EncryptedPayload, &msg.KeyRecordID, &msg.IV); err != nil {
 			cacheRows.Close()
 			http.Error(w, `{"error":"Error scanning message cache"}`, http.StatusInternalServerError)
 			return
@@ -175,13 +175,13 @@ func (h *VaultHandler) SyncVault(w http.ResponseWriter, r *http.Request) {
 	if len(payload.MessageCache) > 0 {
 		batch := &pgx.Batch{}
 		queryCache := `
-            INSERT INTO user_message_cache (user_id, message_id, encrypted_payload, iv, updated_at)
-            VALUES ($1, $2, $3, $4, NOW())
+            INSERT INTO user_message_cache (user_id, message_id, encrypted_payload, key_record_id, iv, updated_at)
+            VALUES ($1, $2, $3, $4, $5, NOW())
             ON CONFLICT (user_id, message_id) 
             DO UPDATE SET encrypted_payload = EXCLUDED.encrypted_payload, iv = EXCLUDED.iv, updated_at = NOW()`
 
 		for _, msg := range payload.MessageCache {
-			batch.Queue(queryCache, userID, msg.ID, msg.EncryptedPayload, msg.IV)
+			batch.Queue(queryCache, userID, msg.ID, msg.EncryptedPayload, msg.KeyRecordID, msg.IV)
 		}
 
 		br := tx.SendBatch(r.Context(), batch)
