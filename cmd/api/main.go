@@ -133,6 +133,7 @@ func main() {
 
 		r.Post("/api/internal/recovery-vault/trusted-user", recoveryVaultHandler.GetTrustedUserRecovery)
 		r.Post("/api/internal/recovery-vault/words", recoveryVaultHandler.GetWordsRecovery)
+		r.Post("/api/internal/recovery-vault/keys", recoveryVaultHandler.InternalAddRecoveryKeys)
 	})
 
 	// 4. Start server

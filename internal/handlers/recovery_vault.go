@@ -29,6 +29,12 @@ type AddRecoveryKeysRequest struct {
 	Keys   []models.RecoveryKeyEntry `json:"keys"`
 }
 
+type InternalAddRecoveryKeysRequest struct {
+	Format   string                    `json:"format,omitempty"`
+	Keys     []models.RecoveryKeyEntry `json:"keys"`
+	Username string                    `json:"username"`
+}
+
 type UpsertMasterKeyRequest struct {
 	Format          string                    `json:"format,omitempty"`
 	Version         int                       `json:"version,omitempty"`
@@ -74,6 +80,32 @@ func (h *RecoveryVaultHandler) AddRecoveryKeys(w http.ResponseWriter, r *http.Re
 		http.Error(w, `{"error":"Unidentified user"}`, http.StatusUnauthorized)
 		return
 	}
+
+	h.addOrReplaceKeys(w, r, userID)
+}
+
+// POST /internal/recovery-vault/keys - Add or replace (upsert) recovery keys for a specific user (internal use)
+func (h *RecoveryVaultHandler) InternalAddRecoveryKeys(w http.ResponseWriter, r *http.Request) {
+	var userID string
+	var req InternalAddRecoveryKeysRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"Invalid JSON format"}`, http.StatusBadRequest)
+		return
+	}
+	query := `
+		SELECT id
+		FROM users
+		WHERE username = $1`
+
+	if err := h.DB.Pool.QueryRow(r.Context(), query, req.Username).Scan(&userID); err != nil {
+		http.Error(w, `{"error":"Error reading user"}`, http.StatusInternalServerError)
+		return
+	}
+
+	h.addOrReplaceKeys(w, r, userID)
+}
+
+func (h *RecoveryVaultHandler) addOrReplaceKeys(w http.ResponseWriter, r *http.Request, userID string) {
 
 	var req AddRecoveryKeysRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
