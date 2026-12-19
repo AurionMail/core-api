@@ -78,3 +78,12 @@ CREATE TABLE IF NOT EXISTS user_trust (
 );
 
 CREATE INDEX IF NOT EXISTS idx_user_trust_proxy_id ON user_trust (proxy_id);
+
+CREATE TABLE IF NOT EXISTS user_recovery_vault (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    format VARCHAR(64) NOT NULL DEFAULT 'aurionmail-recovery-data',
+    version INT NOT NULL DEFAULT 1,
+    encrypted_master_key JSONB NOT NULL DEFAULT '{}'::jsonb,
+    recovery_keys JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

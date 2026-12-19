@@ -64,6 +64,7 @@ func main() {
 	treeHandler := handlers.NewTreeHandler(database)
 	validationChainHandler := handlers.NewValidationChainHandler(database)
 	proxyHandler := handlers.NewProxyHandler(database, cfg)
+	recoveryVaultHandler := handlers.NewRecoveryVaultHandler(database)
 
 	r.Get("/.well-known/openpgpkey/hu/{hash}", wksHandler.GetPublicKey)
 	r.Get("/.well-known/openpgpkey/{domain}/hu/{hash}", wksHandler.GetPublicKey)
@@ -107,6 +108,10 @@ func main() {
 		r.Delete("/api/proxies", proxyHandler.RemoveProxy)
 		r.Post("/api/proxies/hold", proxyHandler.HoldAccount)
 		r.Post("/api/proxies/regenerate-code", proxyHandler.RegenerateUnlockCode)
+
+		r.Post("/api/recovery-vault/keys", recoveryVaultHandler.AddRecoveryKeys)
+		r.Get("/api/recovery-vault/keys", recoveryVaultHandler.ListRecoveryKeys)
+		r.Put("/api/recovery-vault/master-key", recoveryVaultHandler.UpsertMasterKey)
 	})
 
 	// Internal routes
@@ -114,14 +119,20 @@ func main() {
 		r.Use(middleware.InternalMiddleware(cfg.InternalSecret))
 		r.Post("/api/internal/opaque/set", authHandler.SetOpaque)
 		r.Post("/api/internal/opaque/get", authHandler.GetOpaque)
+
 		r.Post("/api/internal/bridge/secret", bridgeHandler.InternalPushSecret)
+
 		r.Get("/api/internal/validation-chains", validationChainHandler.List)
 		r.Post("/api/internal/validation-chains", validationChainHandler.Create)
 		r.Post("/api/internal/validation-chains/verify", validationChainHandler.VerifyAndConsume)
 		r.Patch("/api/internal/validation-chains/{id}/disable", validationChainHandler.Disable)
 		r.Patch("/api/internal/validation-chains/{id}/enable", validationChainHandler.Enable)
 		r.Delete("/api/internal/validation-chains/{id}", validationChainHandler.Delete)
+
 		r.Post("/api/internal/proxies/verify-code", proxyHandler.VerifyUnlockCode)
+
+		r.Post("/api/internal/recovery-vault/trusted-user", recoveryVaultHandler.GetTrustedUserRecovery)
+		r.Post("/api/internal/recovery-vault/words", recoveryVaultHandler.GetWordsRecovery)
 	})
 
 	// 4. Start server
