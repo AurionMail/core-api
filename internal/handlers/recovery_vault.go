@@ -73,7 +73,7 @@ func validateRecoveryKeyEntry(entry models.RecoveryKeyEntry) string {
 	return ""
 }
 
-// POST /api/recovery-vault/keys - Add or replace (upsert) recovery keys
+// POST /api/recovery-vault/keys
 func (h *RecoveryVaultHandler) AddRecoveryKeys(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.GetUserIDFromContext(r.Context())
 	if userID == "" {
@@ -81,49 +81,54 @@ func (h *RecoveryVaultHandler) AddRecoveryKeys(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	h.addOrReplaceKeys(w, r, userID)
-}
-
-// POST /internal/recovery-vault/keys - Add or replace (upsert) recovery keys for a specific user (internal use)
-func (h *RecoveryVaultHandler) InternalAddRecoveryKeys(w http.ResponseWriter, r *http.Request) {
-	var userID string
-	var req InternalAddRecoveryKeysRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, `{"error":"Invalid JSON format"}`, http.StatusBadRequest)
-		return
-	}
-	query := `
-		SELECT id
-		FROM users
-		WHERE username = $1`
-
-	if err := h.DB.Pool.QueryRow(r.Context(), query, req.Username).Scan(&userID); err != nil {
-		http.Error(w, `{"error":"Error reading user"}`, http.StatusInternalServerError)
-		return
-	}
-
-	h.addOrReplaceKeys(w, r, userID)
-}
-
-func (h *RecoveryVaultHandler) addOrReplaceKeys(w http.ResponseWriter, r *http.Request, userID string) {
-
 	var req AddRecoveryKeysRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Invalid JSON format"}`, http.StatusBadRequest)
 		return
 	}
-	if len(req.Keys) == 0 {
+
+	h.addOrReplaceKeys(w, r, userID, req.Format, req.Keys)
+}
+
+// POST /internal/recovery-vault/keys - Add or replace (upsert) recovery keys for a specific user (internal use)
+func (h *RecoveryVaultHandler) InternalAddRecoveryKeys(w http.ResponseWriter, r *http.Request) {
+	var req InternalAddRecoveryKeysRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"Invalid JSON format"}`, http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(req.Username) == "" {
+		http.Error(w, `{"error":"username is required"}`, http.StatusBadRequest)
+		return
+	}
+
+	var userID string
+	query := `SELECT id FROM users WHERE username = $1`
+	if err := h.DB.Pool.QueryRow(r.Context(), query, req.Username).Scan(&userID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, `{"error":"User not found"}`, http.StatusNotFound)
+			return
+		}
+		http.Error(w, `{"error":"Error reading user"}`, http.StatusInternalServerError)
+		return
+	}
+
+	h.addOrReplaceKeys(w, r, userID, req.Format, req.Keys)
+}
+
+func (h *RecoveryVaultHandler) addOrReplaceKeys(w http.ResponseWriter, r *http.Request, userID string, format string, keys []models.RecoveryKeyEntry) {
+
+	if len(keys) == 0 {
 		http.Error(w, `{"error":"At least one recovery key is required"}`, http.StatusBadRequest)
 		return
 	}
-	for _, entry := range req.Keys {
+	for _, entry := range keys {
 		if msg := validateRecoveryKeyEntry(entry); msg != "" {
 			http.Error(w, `{"error":"`+msg+`"}`, http.StatusBadRequest)
 			return
 		}
 	}
 
-	format := req.Format
 	if format == "" {
 		format = "aurionmail-recovery-data"
 	}
@@ -161,10 +166,10 @@ func (h *RecoveryVaultHandler) addOrReplaceKeys(w http.ResponseWriter, r *http.R
 	}
 
 	// Merge / replace by type (and user_mail for trusted user, or explicit id if provided)
-	merged := make([]models.RecoveryKeyEntry, 0, len(existingKeys)+len(req.Keys))
+	merged := make([]models.RecoveryKeyEntry, 0, len(existingKeys)+len(keys))
 	merged = append(merged, existingKeys...)
 
-	for _, incoming := range req.Keys {
+	for _, incoming := range keys {
 		replaced := false
 		for i := range merged {
 			if shouldReplaceRecoveryKey(merged[i], incoming) {
