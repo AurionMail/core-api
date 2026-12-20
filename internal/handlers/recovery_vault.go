@@ -387,9 +387,10 @@ func (h *RecoveryVaultHandler) GetWordsRecovery(w http.ResponseWriter, r *http.R
 	var keys models.RecoveryKeys
 
 	query := `
-		SELECT format, version, encrypted_master_key, recovery_keys
-		FROM user_recovery_vault
-		WHERE username = $1`
+	SELECT v.format, v.version, v.encrypted_master_key, v.recovery_keys
+	FROM user_recovery_vault v
+	JOIN users u ON u.id = v.user_id
+	WHERE u.username = $1`
 
 	err := h.DB.Pool.QueryRow(r.Context(), query, req.UserName).Scan(&format, &version, &masterKey, &keys)
 	if err != nil {
@@ -400,7 +401,6 @@ func (h *RecoveryVaultHandler) GetWordsRecovery(w http.ResponseWriter, r *http.R
 		http.Error(w, `{"error":"Error reading recovery vault"}`, http.StatusInternalServerError)
 		return
 	}
-
 	var matched *models.RecoveryKeyEntry
 	for i := range keys {
 		if keys[i].Type != models.RecoveryKeyWords {
@@ -414,7 +414,10 @@ func (h *RecoveryVaultHandler) GetWordsRecovery(w http.ResponseWriter, r *http.R
 		http.Error(w, `{"error":"Words recovery key not found"}`, http.StatusNotFound)
 		return
 	}
-
+	if req.Hash != "" && matched.Hash != "" && matched.Hash != req.Hash {
+		http.Error(w, `{"error":"Invalid recovery words hash"}`, http.StatusUnauthorized)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"format":               format,
 		"version":              version,
