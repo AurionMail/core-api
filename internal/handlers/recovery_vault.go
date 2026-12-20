@@ -414,7 +414,7 @@ func (h *RecoveryVaultHandler) GetWordsRecovery(w http.ResponseWriter, r *http.R
 		http.Error(w, `{"error":"Words recovery key not found"}`, http.StatusNotFound)
 		return
 	}
-	if req.Hash != "" && matched.Hash != "" && matched.Hash != req.Hash {
+	if matched.Hash != req.Hash {
 		http.Error(w, `{"error":"Invalid recovery words hash"}`, http.StatusUnauthorized)
 		return
 	}
