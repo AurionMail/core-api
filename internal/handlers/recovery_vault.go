@@ -559,3 +559,62 @@ func (h *RecoveryVaultHandler) GetWordsRecovery(w http.ResponseWriter, r *http.R
 		"encrypted_master_key": masterKey,
 	})
 }
+
+type CheckRecoveryKeyHashRequest struct {
+	UserName string `json:"username"`
+	Hash     string `json:"hash"`
+}
+
+// POST /api/internal/recovery-vault/hash
+func (h *RecoveryVaultHandler) HasRecoveryKeyByHash(w http.ResponseWriter, r *http.Request) {
+	var req CheckRecoveryKeyHashRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"Invalid JSON format"}`, http.StatusBadRequest)
+		return
+	}
+
+	username := strings.TrimSpace(req.UserName)
+	hash := strings.TrimSpace(req.Hash)
+	if username == "" || hash == "" {
+		http.Error(w, `{"error":"username and hash are required"}`, http.StatusBadRequest)
+		return
+	}
+
+	var keys models.RecoveryKeys
+	query := `
+		SELECT v.recovery_keys
+		FROM user_recovery_vault v
+		JOIN users u ON u.id = v.user_id
+		WHERE u.username = $1`
+
+	err := h.DB.Pool.QueryRow(r.Context(), query, username).Scan(&keys)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"exists": false,
+			})
+			return
+		}
+		http.Error(w, `{"error":"Error reading recovery vault"}`, http.StatusInternalServerError)
+		return
+	}
+
+	exists := false
+	var keyType models.RecoveryKeyType
+	for i := range keys {
+		if keys[i].Hash != "" && strings.EqualFold(keys[i].Hash, hash) {
+			exists = true
+			keyType = keys[i].Type
+			break
+		}
+	}
+
+	resp := map[string]any{
+		"exists": exists,
+	}
+	if exists {
+		resp["type"] = keyType
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
