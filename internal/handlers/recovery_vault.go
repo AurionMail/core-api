@@ -311,30 +311,43 @@ func (h *RecoveryVaultHandler) UpsertMasterKey(w http.ResponseWriter, r *http.Re
 	})
 }
 
+const trustedRecoveryDelay = 7 * 24 * time.Hour
+
+const (
+	logTypeRecoveryRequested = "recovery_requested_by_truster_user"
+	logTypeRecoveryAccessed  = "recovery_accessed_by_truster_user"
+)
+
 // POST /internal/recovery-vault/trusted-user - Get trusted user's recovery key + encrypted master key
 func (h *RecoveryVaultHandler) GetTrustedUserRecovery(w http.ResponseWriter, r *http.Request) {
-
 	var req InternalTrustedUserRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Invalid JSON format"}`, http.StatusBadRequest)
 		return
 	}
-	if strings.TrimSpace(req.UserName) == "" || strings.TrimSpace(req.UserMail) == "" {
-		http.Error(w, `{"error":"user_id and user_mail are required"}`, http.StatusBadRequest)
+
+	username := strings.TrimSpace(req.UserName)
+	trustedMail := strings.TrimSpace(req.UserMail)
+	if username == "" || trustedMail == "" {
+		http.Error(w, `{"error":"username and trusted_user_mail are required"}`, http.StatusBadRequest)
 		return
 	}
 
+	var userID string
 	var format string
 	var version int
 	var masterKey models.EncryptedMasterKey
 	var keys models.RecoveryKeys
 
 	query := `
-		SELECT format, version, encrypted_master_key, recovery_keys
-		FROM user_recovery_vault
-		WHERE username = $1`
+		SELECT v.user_id, v.format, v.version, v.encrypted_master_key, v.recovery_keys
+		FROM user_recovery_vault v
+		JOIN users u ON u.id = v.user_id
+		WHERE u.username = $1`
 
-	err := h.DB.Pool.QueryRow(r.Context(), query, req.UserName).Scan(&format, &version, &masterKey, &keys)
+	err := h.DB.Pool.QueryRow(r.Context(), query, username).Scan(
+		&userID, &format, &version, &masterKey, &keys,
+	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, `{"error":"Recovery vault not found"}`, http.StatusNotFound)
@@ -346,21 +359,103 @@ func (h *RecoveryVaultHandler) GetTrustedUserRecovery(w http.ResponseWriter, r *
 
 	var matched *models.RecoveryKeyEntry
 	for i := range keys {
-		if keys[i].Type != models.RecoveryKeyUser {
-			continue
-		}
-		if strings.EqualFold(keys[i].UserMail, req.UserMail) {
+		if keys[i].Type == models.RecoveryKeyUser && strings.EqualFold(keys[i].UserMail, trustedMail) {
 			matched = &keys[i]
 			break
 		}
 	}
-
 	if matched == nil {
 		http.Error(w, `{"error":"Trusted user recovery key not found"}`, http.StatusNotFound)
 		return
 	}
 
+	tx, err := h.DB.Pool.Begin(r.Context())
+	if err != nil {
+		http.Error(w, `{"error":"Server transaction error"}`, http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	lockQuery := `
+		SELECT id, type, created_at
+		FROM logs
+		WHERE user_id = $1
+		  AND LOWER(data) = LOWER($2)
+		  AND type IN ($3, $4)
+		ORDER BY created_at DESC
+		LIMIT 1
+		FOR UPDATE`
+
+	var lastLogID string
+	var lastLogType string
+	var lastLogCreatedAt time.Time
+
+	err = tx.QueryRow(
+		r.Context(),
+		lockQuery,
+		userID,
+		trustedMail,
+		logTypeRecoveryRequested,
+		logTypeRecoveryAccessed,
+	).Scan(&lastLogID, &lastLogType, &lastLogCreatedAt)
+
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		http.Error(w, `{"error":"Error checking recovery logs"}`, http.StatusInternalServerError)
+		return
+	}
+
+	insertLogQuery := `
+		INSERT INTO logs (user_id, type, data)
+		VALUES ($1, $2, $3)`
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		// 1. Aucun log : créer la demande et imposer le délai de 7 jours
+		if _, err := tx.Exec(r.Context(), insertLogQuery, userID, logTypeRecoveryRequested, matched.UserMail); err != nil {
+			http.Error(w, `{"error":"Error creating recovery request log"}`, http.StatusInternalServerError)
+			return
+		}
+		if err := tx.Commit(r.Context()); err != nil {
+			http.Error(w, `{"error":"Error committing transaction"}`, http.StatusInternalServerError)
+			return
+		}
+
+		availableAt := time.Now().UTC().Add(trustedRecoveryDelay)
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"status":              "waiting_period",
+			"message":             "Recovery request recorded; 7-day waiting period required",
+			"retry_after_seconds": int(trustedRecoveryDelay.Seconds()),
+			"available_at":        availableAt,
+		})
+		return
+	}
+
+	elapsed := time.Since(lastLogCreatedAt)
+	if elapsed < trustedRecoveryDelay {
+		// 2. If log < 7 days
+		remaining := trustedRecoveryDelay - elapsed
+		availableAt := lastLogCreatedAt.Add(trustedRecoveryDelay)
+
+		writeJSON(w, http.StatusTooEarly, map[string]any{
+			"error":               "Recovery waiting period not elapsed",
+			"status":              "waiting_period",
+			"retry_after_seconds": int(remaining.Seconds()),
+			"available_at":        availableAt,
+		})
+		return
+	}
+
+	// 3. Log >= 7 jours : return the bundle and log access
+	if _, err := tx.Exec(r.Context(), insertLogQuery, userID, logTypeRecoveryAccessed, matched.UserMail); err != nil {
+		http.Error(w, `{"error":"Error creating recovery access log"}`, http.StatusInternalServerError)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		http.Error(w, `{"error":"Error committing transaction"}`, http.StatusInternalServerError)
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
+		"status":               "accessed",
 		"format":               format,
 		"version":              version,
 		"recovery_key":         matched,
