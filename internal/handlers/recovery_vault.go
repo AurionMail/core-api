@@ -311,6 +311,38 @@ func (h *RecoveryVaultHandler) UpsertMasterKey(w http.ResponseWriter, r *http.Re
 	})
 }
 
+func (h *RecoveryVaultHandler) loadUserVaultKeys(r *http.Request, userID string) ([]models.PGPKey, error) {
+	var rawBackup json.RawMessage
+
+	query := `
+		SELECT keys
+		FROM user_vault
+		WHERE user_id = $1`
+
+	err := h.DB.Pool.QueryRow(r.Context(), query, userID).Scan(&rawBackup)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return []models.PGPKey{}, nil
+		}
+		return nil, err
+	}
+
+	if len(rawBackup) == 0 {
+		return []models.PGPKey{}, nil
+	}
+
+	var backup models.VaultBackup
+	if err := json.Unmarshal(rawBackup, &backup); err != nil {
+		return nil, err
+	}
+
+	if backup.Keys == nil {
+		return []models.PGPKey{}, nil
+	}
+
+	return backup.Keys, nil
+}
+
 const trustedRecoveryDelay = 7 * 24 * time.Hour
 
 const (
@@ -454,11 +486,18 @@ func (h *RecoveryVaultHandler) GetTrustedUserRecovery(w http.ResponseWriter, r *
 		return
 	}
 
+	vaultKeys, err := h.loadUserVaultKeys(r, userID)
+	if err != nil {
+		http.Error(w, `{"error":"Error reading user vault keys"}`, http.StatusInternalServerError)
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":               "accessed",
 		"format":               format,
 		"version":              version,
 		"recovery_key":         matched,
+		"vault_keys":           vaultKeys,
 		"encrypted_master_key": masterKey,
 	})
 }
