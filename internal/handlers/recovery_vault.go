@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"aurion-api/internal/db"
+	"aurion-api/internal/logs"
 	"aurion-api/internal/middleware"
 	"aurion-api/internal/models"
 
@@ -117,7 +118,6 @@ func (h *RecoveryVaultHandler) InternalAddRecoveryKeys(w http.ResponseWriter, r 
 }
 
 func (h *RecoveryVaultHandler) addOrReplaceKeys(w http.ResponseWriter, r *http.Request, userID string, format string, keys []models.RecoveryKeyEntry) {
-
 	if len(keys) == 0 {
 		http.Error(w, `{"error":"At least one recovery key is required"}`, http.StatusBadRequest)
 		return
@@ -165,7 +165,6 @@ func (h *RecoveryVaultHandler) addOrReplaceKeys(w http.ResponseWriter, r *http.R
 		existingKeys = models.RecoveryKeys{}
 	}
 
-	// Merge / replace by type (and user_mail for trusted user, or explicit id if provided)
 	merged := make([]models.RecoveryKeyEntry, 0, len(existingKeys)+len(keys))
 	merged = append(merged, existingKeys...)
 
@@ -209,15 +208,12 @@ func (h *RecoveryVaultHandler) addOrReplaceKeys(w http.ResponseWriter, r *http.R
 }
 
 func shouldReplaceRecoveryKey(existing, incoming models.RecoveryKeyEntry) bool {
-	// Si un ID explicite est fourni et correspond, on remplace
 	if incoming.ID != "" && existing.ID == incoming.ID {
 		return true
 	}
-	// Pour pass / words : remplacement par type (ex. changement de mot de passe)
 	if incoming.Type == models.RecoveryKeyPass || incoming.Type == models.RecoveryKeyWords {
 		return existing.Type == incoming.Type
 	}
-	// Pour user : remplacement par type + user_mail
 	if incoming.Type == models.RecoveryKeyUser {
 		return existing.Type == models.RecoveryKeyUser &&
 			strings.EqualFold(existing.UserMail, incoming.UserMail)
@@ -345,11 +341,6 @@ func (h *RecoveryVaultHandler) loadUserVaultKeys(r *http.Request, userID string)
 
 const trustedRecoveryDelay = 7 * 24 * time.Hour
 
-const (
-	logTypeRecoveryRequested = "recovery_requested_by_truster_user"
-	logTypeRecoveryAccessed  = "recovery_accessed_by_truster_user"
-)
-
 // POST /internal/recovery-vault/trusted-user - Get trusted user's recovery key + encrypted master key
 func (h *RecoveryVaultHandler) GetTrustedUserRecovery(w http.ResponseWriter, r *http.Request) {
 	var req InternalTrustedUserRequest
@@ -427,8 +418,8 @@ func (h *RecoveryVaultHandler) GetTrustedUserRecovery(w http.ResponseWriter, r *
 		lockQuery,
 		userID,
 		trustedMail,
-		logTypeRecoveryRequested,
-		logTypeRecoveryAccessed,
+		string(models.LogRecoveryRequestedByTruster),
+		string(models.LogRecoveryAccessedByTruster),
 	).Scan(&lastLogID, &lastLogType, &lastLogCreatedAt)
 
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -436,13 +427,9 @@ func (h *RecoveryVaultHandler) GetTrustedUserRecovery(w http.ResponseWriter, r *
 		return
 	}
 
-	insertLogQuery := `
-		INSERT INTO logs (user_id, type, data)
-		VALUES ($1, $2, $3)`
-
 	if errors.Is(err, pgx.ErrNoRows) {
 		// 1. Aucun log : créer la demande et imposer le délai de 7 jours
-		if _, err := tx.Exec(r.Context(), insertLogQuery, userID, logTypeRecoveryRequested, matched.UserMail); err != nil {
+		if err := logs.RecoveryRequestedByTrustedUser(r.Context(), h.DB, tx, userID, matched.UserMail); err != nil {
 			http.Error(w, `{"error":"Error creating recovery request log"}`, http.StatusInternalServerError)
 			return
 		}
@@ -463,7 +450,7 @@ func (h *RecoveryVaultHandler) GetTrustedUserRecovery(w http.ResponseWriter, r *
 
 	elapsed := time.Since(lastLogCreatedAt)
 	if elapsed < trustedRecoveryDelay {
-		// 2. If log < 7 days
+		// 2. Délai de 7 jours non écoulé
 		remaining := trustedRecoveryDelay - elapsed
 		availableAt := lastLogCreatedAt.Add(trustedRecoveryDelay)
 
@@ -476,8 +463,8 @@ func (h *RecoveryVaultHandler) GetTrustedUserRecovery(w http.ResponseWriter, r *
 		return
 	}
 
-	// 3. Log >= 7 jours : return the bundle and log access
-	if _, err := tx.Exec(r.Context(), insertLogQuery, userID, logTypeRecoveryAccessed, matched.UserMail); err != nil {
+	// 3. Délai écoulé : retourner le bundle et loger l'accès
+	if err := logs.RecoveryAccessedByTrustedUser(r.Context(), h.DB, tx, userID, matched.UserMail); err != nil {
 		http.Error(w, `{"error":"Error creating recovery access log"}`, http.StatusInternalServerError)
 		return
 	}
@@ -518,7 +505,6 @@ func (h *RecoveryVaultHandler) GetTrustedUserRecovery(w http.ResponseWriter, r *
 
 // POST /internal/recovery-vault/words - Get words recovery key + encrypted master key
 func (h *RecoveryVaultHandler) GetWordsRecovery(w http.ResponseWriter, r *http.Request) {
-
 	var req InternalWordsRecoveryRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Invalid JSON format"}`, http.StatusBadRequest)
@@ -529,18 +515,19 @@ func (h *RecoveryVaultHandler) GetWordsRecovery(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	var userID string
 	var format string
 	var version int
 	var masterKey models.EncryptedMasterKey
 	var keys models.RecoveryKeys
 
 	query := `
-	SELECT v.format, v.version, v.encrypted_master_key, v.recovery_keys
-	FROM user_recovery_vault v
-	JOIN users u ON u.id = v.user_id
-	WHERE u.username = $1`
+		SELECT v.user_id, v.format, v.version, v.encrypted_master_key, v.recovery_keys
+		FROM user_recovery_vault v
+		JOIN users u ON u.id = v.user_id
+		WHERE u.username = $1`
 
-	err := h.DB.Pool.QueryRow(r.Context(), query, req.UserName).Scan(&format, &version, &masterKey, &keys)
+	err := h.DB.Pool.QueryRow(r.Context(), query, req.UserName).Scan(&userID, &format, &version, &masterKey, &keys)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, `{"error":"Recovery vault not found"}`, http.StatusNotFound)
@@ -549,6 +536,7 @@ func (h *RecoveryVaultHandler) GetWordsRecovery(w http.ResponseWriter, r *http.R
 		http.Error(w, `{"error":"Error reading recovery vault"}`, http.StatusInternalServerError)
 		return
 	}
+
 	var matched *models.RecoveryKeyEntry
 	for i := range keys {
 		if keys[i].Type != models.RecoveryKeyWords {
@@ -566,6 +554,9 @@ func (h *RecoveryVaultHandler) GetWordsRecovery(w http.ResponseWriter, r *http.R
 		http.Error(w, `{"error":"Invalid recovery words hash"}`, http.StatusUnauthorized)
 		return
 	}
+
+	_ = logs.RecoveryAccessedByWords(r.Context(), h.DB, nil, userID, matched.ID)
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"format":               format,
 		"version":              version,
