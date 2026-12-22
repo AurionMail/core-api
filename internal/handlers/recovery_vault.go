@@ -486,7 +486,21 @@ func (h *RecoveryVaultHandler) GetTrustedUserRecovery(w http.ResponseWriter, r *
 		return
 	}
 
-	vaultKeys, err := h.loadUserVaultKeys(r, userID)
+	trustedUsername := extractUsernameFromMail(matched.UserMail)
+	var trustedUserID string
+	if trustedUsername != "" {
+		err = h.DB.Pool.QueryRow(
+			r.Context(),
+			`SELECT id FROM users WHERE LOWER(username) = LOWER($1)`,
+			trustedUsername,
+		).Scan(&trustedUserID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, `{"error":"Error reading trusted user"}`, http.StatusInternalServerError)
+			return
+		}
+	}
+
+	vaultKeys, err := h.loadUserVaultKeys(r, trustedUserID)
 	if err != nil {
 		http.Error(w, `{"error":"Error reading user vault keys"}`, http.StatusInternalServerError)
 		return
@@ -617,4 +631,13 @@ func (h *RecoveryVaultHandler) HasRecoveryKeyByHash(w http.ResponseWriter, r *ht
 	}
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func extractUsernameFromMail(mail string) string {
+	mail = strings.TrimSpace(mail)
+	at := strings.IndexByte(mail, '@')
+	if at <= 0 {
+		return ""
+	}
+	return strings.TrimSpace(mail[:at])
 }
