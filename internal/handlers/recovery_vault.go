@@ -312,14 +312,14 @@ func (h *RecoveryVaultHandler) UpsertMasterKey(w http.ResponseWriter, r *http.Re
 }
 
 func (h *RecoveryVaultHandler) loadUserVaultKeys(r *http.Request, userID string) ([]models.PGPKey, error) {
-	var rawBackup json.RawMessage
+	var keysJSON []byte
 
 	query := `
 		SELECT keys
 		FROM user_vault
 		WHERE user_id = $1`
 
-	err := h.DB.Pool.QueryRow(r.Context(), query, userID).Scan(&rawBackup)
+	err := h.DB.Pool.QueryRow(r.Context(), query, userID).Scan(&keysJSON)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return []models.PGPKey{}, nil
@@ -327,20 +327,20 @@ func (h *RecoveryVaultHandler) loadUserVaultKeys(r *http.Request, userID string)
 		return nil, err
 	}
 
-	if len(rawBackup) == 0 {
-		return []models.PGPKey{}, nil
+	keys := []models.PGPKey{}
+	if len(keysJSON) > 0 {
+		if err := json.Unmarshal(keysJSON, &keys); err != nil {
+			var backup models.VaultBackup
+			if errBackup := json.Unmarshal(keysJSON, &backup); errBackup != nil {
+				return nil, err
+			}
+			if backup.Keys != nil {
+				keys = backup.Keys
+			}
+		}
 	}
 
-	var backup models.VaultBackup
-	if err := json.Unmarshal(rawBackup, &backup); err != nil {
-		return nil, err
-	}
-
-	if backup.Keys == nil {
-		return []models.PGPKey{}, nil
-	}
-
-	return backup.Keys, nil
+	return keys, nil
 }
 
 const trustedRecoveryDelay = 7 * 24 * time.Hour
