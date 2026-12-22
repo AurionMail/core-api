@@ -641,3 +641,95 @@ func extractUsernameFromMail(mail string) string {
 	}
 	return strings.TrimSpace(mail[:at])
 }
+
+type RemoveTrustedUserRecoveryKeyRequest struct {
+	UserMail string `json:"user_mail"`
+}
+
+// DELETE /api/recovery-vault/keys/user
+func (h *RecoveryVaultHandler) RemoveTrustedUserRecoveryKey(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserIDFromContext(r.Context())
+	if userID == "" {
+		http.Error(w, `{"error":"Unidentified user"}`, http.StatusUnauthorized)
+		return
+	}
+
+	var req RemoveTrustedUserRecoveryKeyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"Invalid JSON format"}`, http.StatusBadRequest)
+		return
+	}
+
+	targetMail := strings.TrimSpace(req.UserMail)
+	if targetMail == "" {
+		http.Error(w, `{"error":"user_mail is required"}`, http.StatusBadRequest)
+		return
+	}
+
+	tx, err := h.DB.Pool.Begin(r.Context())
+	if err != nil {
+		http.Error(w, `{"error":"Server transaction error"}`, http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	var existingFormat string
+	var existingVersion int
+	var existingMaster models.EncryptedMasterKey
+	var existingKeys models.RecoveryKeys
+
+	querySelect := `
+		SELECT format, version, encrypted_master_key, recovery_keys
+		FROM user_recovery_vault
+		WHERE user_id = $1
+		FOR UPDATE`
+
+	err = tx.QueryRow(r.Context(), querySelect, userID).Scan(
+		&existingFormat, &existingVersion, &existingMaster, &existingKeys,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, `{"error":"Trusted user recovery key not found"}`, http.StatusNotFound)
+			return
+		}
+		http.Error(w, `{"error":"Error reading recovery vault"}`, http.StatusInternalServerError)
+		return
+	}
+
+	filtered := make(models.RecoveryKeys, 0, len(existingKeys))
+	removed := false
+	for _, entry := range existingKeys {
+		if entry.Type == models.RecoveryKeyUser && strings.EqualFold(strings.TrimSpace(entry.UserMail), targetMail) {
+			removed = true
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+
+	if !removed {
+		http.Error(w, `{"error":"Trusted user recovery key not found"}`, http.StatusNotFound)
+		return
+	}
+
+	queryUpdate := `
+		UPDATE user_recovery_vault
+		SET recovery_keys = $2,
+		    updated_at = NOW()
+		WHERE user_id = $1`
+
+	if _, err := tx.Exec(r.Context(), queryUpdate, userID, filtered); err != nil {
+		http.Error(w, `{"error":"Error removing recovery key"}`, http.StatusInternalServerError)
+		return
+	}
+
+	if err := tx.Commit(r.Context()); err != nil {
+		http.Error(w, `{"error":"Error committing transaction"}`, http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":        "removed",
+		"user_mail":     targetMail,
+		"recovery_keys": filtered,
+	})
+}

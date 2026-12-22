@@ -65,6 +65,7 @@ func main() {
 	validationChainHandler := handlers.NewValidationChainHandler(database)
 	proxyHandler := handlers.NewProxyHandler(database, cfg)
 	recoveryVaultHandler := handlers.NewRecoveryVaultHandler(database)
+	logHandler := handlers.NewLogHandler(database)
 
 	r.Get("/.well-known/openpgpkey/hu/{hash}", wksHandler.GetPublicKey)
 	r.Get("/.well-known/openpgpkey/{domain}/hu/{hash}", wksHandler.GetPublicKey)
@@ -110,8 +111,11 @@ func main() {
 		r.Post("/api/proxies/regenerate-code", proxyHandler.RegenerateUnlockCode)
 
 		r.Post("/api/recovery-vault/keys", recoveryVaultHandler.AddRecoveryKeys)
+		r.Delete("/api/recovery-vault/keys/user", recoveryVaultHandler.RemoveTrustedUserRecoveryKey)
 		r.Get("/api/recovery-vault/keys", recoveryVaultHandler.ListRecoveryKeys)
 		r.Put("/api/recovery-vault/master-key", recoveryVaultHandler.UpsertMasterKey)
+		r.Get("/api/logs", logHandler.ListUserLogs)
+		r.Post("/api/logs/{id}/cancel-recovery", logHandler.CancelRecoveryRequestLog)
 	})
 
 	// Internal routes
