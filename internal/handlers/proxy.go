@@ -4,6 +4,7 @@ import (
 	"aurion-api/internal/config"
 	"aurion-api/internal/cryptpad"
 	"aurion-api/internal/db"
+	"aurion-api/internal/logs"
 	"aurion-api/internal/middleware"
 	"aurion-api/internal/stalwart"
 	"crypto/rand"
@@ -337,6 +338,14 @@ func (h *ProxyHandler) HoldAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var proxyUsername string
+	err = tx.QueryRow(r.Context(), `SELECT username FROM users WHERE id = $1`, proxyID).Scan(&proxyUsername)
+	if err != nil {
+		log.Printf("HoldAccount proxy lookup error for %s: %v", proxyID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to load proxy user")
+		return
+	}
+
 	var targetUsername string
 	err = tx.QueryRow(r.Context(), `
 		UPDATE users
@@ -351,6 +360,12 @@ func (h *ProxyHandler) HoldAccount(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("HoldAccount update error for user %s: %v", targetID, err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to hold account")
+		return
+	}
+
+	if err := logs.AccountPlacedOnHoldBy(r.Context(), h.DB, tx, targetID.String(), proxyUsername); err != nil {
+		log.Printf("HoldAccount log error for user %s (proxy=%s): %v", targetID, proxyUsername, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to record account hold log")
 		return
 	}
 

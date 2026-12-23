@@ -5,6 +5,7 @@ import (
 	"aurion-api/internal/bridge"
 	"aurion-api/internal/config"
 	"aurion-api/internal/db"
+	"aurion-api/internal/logs"
 	"aurion-api/internal/middleware"
 	"aurion-api/internal/models"
 	"aurion-api/internal/wks"
@@ -63,6 +64,14 @@ func (h *AuthHandler) SetOpaque(w http.ResponseWriter, r *http.Request) {
 
 	wkdHash := wks.HashLocalPart(req.Username)
 
+	tx, err := h.DB.Pool.Begin(r.Context())
+	if err != nil {
+		log.Printf("Error starting transaction for user %s: %v", req.Username, err)
+		http.Error(w, `{"error":"Internal server error"}`, http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(r.Context())
+
 	query := `
 		INSERT INTO users (username, wkd_hash, opaque_record, state)
 		VALUES ($1, $2, $3, 'active')
@@ -73,11 +82,28 @@ func (h *AuthHandler) SetOpaque(w http.ResponseWriter, r *http.Request) {
 				WHEN users.state IS DISTINCT FROM 'active' THEN 'active'
 				ELSE users.state
 			END,
-			updated_at = NOW()`
+			updated_at = NOW()
+		RETURNING id, (xmax = 0) AS is_new`
 
-	_, err := h.DB.Pool.Exec(r.Context(), query, req.Username, wkdHash, req.Opaque)
+	var userID string
+	var isNew bool
+	err = tx.QueryRow(r.Context(), query, req.Username, wkdHash, req.Opaque).Scan(&userID, &isNew)
 	if err != nil {
 		log.Printf("Error saving OPAQUE record for user %s: %v", req.Username, err)
+		http.Error(w, `{"error":"Internal server error"}`, http.StatusInternalServerError)
+		return
+	}
+
+	if !isNew {
+		if err := logs.PasswordChanged(r.Context(), h.DB, tx, userID, ""); err != nil {
+			log.Printf("Error logging password change for user %s: %v", req.Username, err)
+			http.Error(w, `{"error":"Internal server error"}`, http.StatusInternalServerError)
+			return
+		}
+	}
+
+	if err := tx.Commit(r.Context()); err != nil {
+		log.Printf("Error committing transaction for user %s: %v", req.Username, err)
 		http.Error(w, `{"error":"Internal server error"}`, http.StatusInternalServerError)
 		return
 	}
