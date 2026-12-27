@@ -12,4 +12,6 @@ type User struct {
 	TokenVersion int       `json:"tokenVersion"`
 	State        string    `json:"state"`
 	UnlockCode   string    `json:"unlockCode"`
+	CPSOOSeed    string    `json:"cpSsoSeed,omitempty"`
+	CPPublicKey  string    `json:"cpPublicKey,omitempty"`
 }

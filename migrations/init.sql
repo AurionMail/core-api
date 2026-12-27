@@ -14,6 +14,8 @@ ALTER TABLE users
     ADD COLUMN IF NOT EXISTS opaque_record TEXT,
     ADD COLUMN IF NOT EXISTS state TEXT DEFAULT 'active',
     ADD COLUMN IF NOT EXISTS unlock_code TEXT;
+    ADD COLUMN IF NOT EXISTS cp_sso_seed TEXT;
+    ADD column IF NOT EXISTS cp_public_key TEXT;
 
 CREATE TABLE IF NOT EXISTS user_vault (
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

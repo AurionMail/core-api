@@ -66,6 +66,7 @@ func main() {
 	proxyHandler := handlers.NewProxyHandler(database, cfg)
 	recoveryVaultHandler := handlers.NewRecoveryVaultHandler(database)
 	logHandler := handlers.NewLogHandler(database)
+	cryptpadHandler := handlers.NewCPHandler(database, cfg)
 
 	r.Get("/.well-known/openpgpkey/hu/{hash}", wksHandler.GetPublicKey)
 	r.Get("/.well-known/openpgpkey/{domain}/hu/{hash}", wksHandler.GetPublicKey)
@@ -93,6 +94,7 @@ func main() {
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.AuthMiddleware(database, cfg.JWTSecret))
 		r.Get("/api/auth/me", authHandler.Me)
+		r.Get("/api/auth/activate-cryptpad", cryptpadHandler.ActivateCryptpad)
 		r.Post("/api/auth/logout-others", authHandler.LogoutOthers)
 		r.Get("/api/auth/logout", authHandler.LogoutAll)
 		r.Get("/api/vault", vaultHandler.GetVault)

@@ -214,7 +214,7 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 
 	var user models.User
 	query := `
-		SELECT id, username, created_at, COALESCE(state, 'active')
+		SELECT id, username, created_at, COALESCE(state, 'active'), cp_sso_seed, cp_public_key
 		FROM users
 		WHERE id = $1`
 
@@ -223,6 +223,8 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		&user.Username,
 		&user.CreatedAt,
 		&user.State,
+		&user.CPSOOSeed,
+		&user.CPPublicKey,
 	)
 	if err != nil {
 		log.Printf("Error when retrieving user %s (%s)", userID, err)
