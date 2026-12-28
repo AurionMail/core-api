@@ -13,9 +13,9 @@ CREATE INDEX IF NOT EXISTS idx_users_wkd_hash ON users(wkd_hash);
 ALTER TABLE users 
     ADD COLUMN IF NOT EXISTS opaque_record TEXT,
     ADD COLUMN IF NOT EXISTS state TEXT DEFAULT 'active',
-    ADD COLUMN IF NOT EXISTS unlock_code TEXT;
-    ADD COLUMN IF NOT EXISTS cp_sso_seed TEXT;
-    ADD column IF NOT EXISTS cp_public_key TEXT;
+    ADD COLUMN IF NOT EXISTS unlock_code TEXT,
+    ADD COLUMN IF NOT EXISTS cp_sso_seed TEXT,
+    ADD column IF NOT EXISTS cp_public_key TEXT,
     ADD column IF NOT EXISTS cp_block TEXT;
 
 CREATE TABLE IF NOT EXISTS user_vault (
