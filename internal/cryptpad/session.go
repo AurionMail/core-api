@@ -79,8 +79,8 @@ func (m *CryptPadManager) CreateAurionSession(block, username string) (string, e
 	if err != nil {
 		return "", fmt.Errorf("encodage JSON de la session: %w", err)
 	}
-
-	sessionDir := filepath.Join(m.baseDir, "data", "sessions", block[:2], block)
+	sessionDirForBlock := m.sessionDirForBlock(block)
+	sessionDir := filepath.Join(m.baseDir, "data", "sessions", block[:2], sessionDirForBlock)
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
 		return "", fmt.Errorf("création du dossier de session (%s): %w", sessionDir, err)
 	}
@@ -115,9 +115,11 @@ func randomAlphaNumeric(length int) (string, error) {
 	return b.String(), nil
 }
 
-// GetOrCreateAurionSessionFile retourne le nom du fichier de session (aurion_<32 chars>)
-// valide pour le block donné. Si aucun fichier n'existe ou si exp est expiré/invalide,
-// il supprime l'ancien fichier si présent et en crée un nouveau.
+func (m *CryptPadManager) sessionDirForBlock(block string) string {
+	safeBlock := strings.ReplaceAll(block, "/", "-")
+	return filepath.Join(m.baseDir, "data", "sessions", safeBlock[:2], safeBlock)
+}
+
 func (m *CryptPadManager) GetOrCreateAurionSessionFile(block, username string) (string, error) {
 	block = strings.TrimSpace(block)
 	username = strings.TrimSpace(username)
@@ -129,7 +131,7 @@ func (m *CryptPadManager) GetOrCreateAurionSessionFile(block, username string) (
 		return "", fmt.Errorf("le block est trop court (%q)", block)
 	}
 
-	sessionDir := filepath.Join(m.baseDir, "data", "sessions", block[:2], block)
+	sessionDir := m.sessionDirForBlock(block)
 	entries, err := os.ReadDir(sessionDir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("lecture du dossier de session (%s): %w", sessionDir, err)
