@@ -98,3 +98,6 @@ CREATE TABLE IF NOT EXISTS logs (
     data TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+/* Remove user_tree table in favor of new cryptpad plugin. There is no need anymore to backup the user tree*/
+DROP TABLE IF EXISTS user_tree;
