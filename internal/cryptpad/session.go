@@ -79,8 +79,7 @@ func (m *CryptPadManager) CreateAurionSession(block, username string) (string, e
 	if err != nil {
 		return "", fmt.Errorf("encodage JSON de la session: %w", err)
 	}
-	sessionDirForBlock := m.sessionDirForBlock(block)
-	sessionDir := filepath.Join(m.baseDir, "data", "sessions", block[:2], sessionDirForBlock)
+	sessionDir := m.sessionDirForBlock(block)
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
 		return "", fmt.Errorf("création du dossier de session (%s): %w", sessionDir, err)
 	}
