@@ -94,7 +94,6 @@ func main() {
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.AuthMiddleware(database, cfg.JWTSecret))
 		r.Get("/api/auth/me", authHandler.Me)
-		r.Get("/api/auth/activate-cryptpad", cryptpadHandler.ActivateCryptpad)
 		r.Post("/api/auth/logout-others", authHandler.LogoutOthers)
 		r.Get("/api/auth/logout", authHandler.LogoutAll)
 		r.Get("/api/vault", vaultHandler.GetVault)
@@ -118,6 +117,9 @@ func main() {
 		r.Put("/api/recovery-vault/master-key", recoveryVaultHandler.UpsertMasterKey)
 		r.Get("/api/logs", logHandler.ListUserLogs)
 		r.Post("/api/logs/{id}/cancel-recovery", logHandler.CancelRecoveryRequestLog)
+
+		r.Get("/api/auth/cryptpad/activate", cryptpadHandler.ActivateCryptpad)
+		r.Get("/api/auth/cryptpad/info", cryptpadHandler.GetCryptpadSessionData)
 	})
 
 	// Internal routes

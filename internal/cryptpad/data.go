@@ -9,36 +9,37 @@ import (
 )
 
 type ssoUserRecord struct {
-	Seed string `json:"seed"`
+	Seed  string `json:"seed"`
+	Block string `json:"block"`
 }
 
-func (m *CryptPadManager) GetCryptPadInfo(pseudo string) (string, string, error) {
+func (m *CryptPadManager) GetCryptPadInfo(pseudo string) (string, string, string, error) {
 	if pseudo == "" {
-		return "", "", errors.New("Pseudo cannot be empty")
+		return "", "", "", errors.New("Pseudo cannot be empty")
 	}
 
-	seed, err := m.findSSOSeeed(pseudo)
+	seed, block, err := m.findSSOSeeed(pseudo)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
 	publicKey, err := m.findUserRandomKey(pseudo)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
-	return seed, publicKey, nil
+	return seed, publicKey, block, nil
 }
 
-func (m *CryptPadManager) findSSOSeeed(pseudo string) (string, error) {
+func (m *CryptPadManager) findSSOSeeed(pseudo string) (string, string, error) {
 	if len(pseudo) < 2 {
-		return "", fmt.Errorf("Too short pseudo (%q)", pseudo)
+		return "", "", fmt.Errorf("Too short pseudo (%q)", pseudo)
 	}
 
-	ssoRoot := filepath.Join(m.baseDir, "sso_user")
+	ssoRoot := filepath.Join(m.baseDir, "data", "sso_user")
 	providerDir, err := m.resolveSSOProviderDir(ssoRoot)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	prefix := pseudo[:2]
@@ -46,19 +47,22 @@ func (m *CryptPadManager) findSSOSeeed(pseudo string) (string, error) {
 
 	data, err := os.ReadFile(userJSONPath)
 	if err != nil {
-		return "", fmt.Errorf("error reading SSO file (%s): %w", userJSONPath, err)
+		return "", "", fmt.Errorf("error reading SSO file (%s): %w", userJSONPath, err)
 	}
 
 	var record ssoUserRecord
 	if err := json.Unmarshal(data, &record); err != nil {
-		return "", fmt.Errorf("error unmarshalling SSO record (%s): %w", userJSONPath, err)
+		return "", "", fmt.Errorf("error unmarshalling SSO record (%s): %w", userJSONPath, err)
 	}
 
 	if record.Seed == "" {
-		return "", fmt.Errorf("no seed found in %s", userJSONPath)
+		return "", "", fmt.Errorf("no seed found in %s", userJSONPath)
+	}
+	if record.Block == "" {
+		return "", "", fmt.Errorf("no block found in %s", userJSONPath)
 	}
 
-	return record.Seed, nil
+	return record.Seed, record.Block, nil
 }
 
 func (m *CryptPadManager) resolveSSOProviderDir(ssoRoot string) (string, error) {
