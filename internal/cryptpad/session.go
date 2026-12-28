@@ -65,7 +65,7 @@ func (m *CryptPadManager) CreateAurionSession(block, username string) (string, e
 
 	payload := ssoSessionPayload{
 		SSO: ssoSessionData{
-			Exp:      expiration.Unix(),
+			Exp:      expiration.UnixMilli(),
 			Provider: sessionProviderName,
 			Data: ssoSessionDetails{
 				ExpiresAt:   expiration.Unix(),
@@ -136,7 +136,7 @@ func (m *CryptPadManager) GetOrCreateAurionSessionFile(block, username string) (
 		return "", fmt.Errorf("lecture du dossier de session (%s): %w", sessionDir, err)
 	}
 
-	nowUnix := time.Now().Unix()
+	nowUnix := time.Now().UnixMilli()
 
 	for _, entry := range entries {
 		if entry.IsDir() {
