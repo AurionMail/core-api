@@ -66,6 +66,7 @@ func main() {
 	recoveryVaultHandler := handlers.NewRecoveryVaultHandler(database)
 	logHandler := handlers.NewLogHandler(database)
 	cryptpadHandler := handlers.NewCPHandler(database, cfg)
+	userHandler := handlers.NewUserHandler(database, cfg)
 
 	r.Get("/.well-known/openpgpkey/hu/{hash}", wksHandler.GetPublicKey)
 	r.Get("/.well-known/openpgpkey/{domain}/hu/{hash}", wksHandler.GetPublicKey)
@@ -139,6 +140,8 @@ func main() {
 		r.Post("/api/internal/recovery-vault/words", recoveryVaultHandler.GetWordsRecovery)
 		r.Post("/api/internal/recovery-vault/keys", recoveryVaultHandler.InternalAddRecoveryKeys)
 		r.Post("/api/internal/recovery-vault/hash", recoveryVaultHandler.HasRecoveryKeyByHash)
+
+		r.Get("/api/internal/users", userHandler.ListUsers)
 	})
 
 	// 4. Start server
