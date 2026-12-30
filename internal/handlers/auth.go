@@ -8,6 +8,7 @@ import (
 	"aurion-api/internal/logs"
 	"aurion-api/internal/middleware"
 	"aurion-api/internal/models"
+	"aurion-api/internal/stalwart"
 	"aurion-api/internal/wks"
 	"encoding/json"
 	"log"
@@ -19,17 +20,28 @@ import (
 )
 
 type AuthHandler struct {
-	DB     *db.DB
-	Cfg    *config.Config
-	Bridge *bridge.MemoryBridge
+	DB       *db.DB
+	Cfg      *config.Config
+	Bridge   *bridge.MemoryBridge
+	Stalwart *stalwart.Client
 }
 
 func NewAuthHandler(database *db.DB, cfg *config.Config, bridge *bridge.MemoryBridge) *AuthHandler {
+	var stalwartClient *stalwart.Client
+	if cfg != nil {
+		client, err := stalwart.NewClient(cfg)
+		if err != nil {
+			log.Printf("Warning: Stalwart client not initialized: %v", err)
+		} else {
+			stalwartClient = client
+		}
+	}
 
 	return &AuthHandler{
-		DB:     database,
-		Cfg:    cfg,
-		Bridge: bridge,
+		DB:       database,
+		Cfg:      cfg,
+		Bridge:   bridge,
+		Stalwart: stalwartClient,
 	}
 }
 
@@ -94,7 +106,13 @@ func (h *AuthHandler) SetOpaque(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !isNew {
+	if isNew {
+		if err := h.Stalwart.CreateUserAccount(r.Context(), req.Username, h.Cfg.MaxDiskQuota); err != nil {
+			log.Printf("Error creating Stalwart account for user %s: %v", req.Username, err)
+			http.Error(w, `{"error":"Internal server error"}`, http.StatusInternalServerError)
+			return
+		}
+	} else {
 		if err := logs.PasswordChanged(r.Context(), h.DB, tx, userID, ""); err != nil {
 			log.Printf("Error logging password change for user %s: %v", req.Username, err)
 			http.Error(w, `{"error":"Internal server error"}`, http.StatusInternalServerError)
