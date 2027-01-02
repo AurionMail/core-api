@@ -61,11 +61,12 @@ func main() {
 	authHandler := handlers.NewAuthHandler(database, cfg, memBridge)
 	vaultHandler := handlers.NewVaultHandler(database)
 	wksHandler := handlers.NewWKSHandler(database)
-	treeHandler := handlers.NewTreeHandler(database)
 	validationChainHandler := handlers.NewValidationChainHandler(database)
 	proxyHandler := handlers.NewProxyHandler(database, cfg)
 	recoveryVaultHandler := handlers.NewRecoveryVaultHandler(database)
 	logHandler := handlers.NewLogHandler(database)
+	cryptpadHandler := handlers.NewCPHandler(database, cfg)
+	userHandler := handlers.NewUserHandler(database, cfg)
 
 	r.Get("/.well-known/openpgpkey/hu/{hash}", wksHandler.GetPublicKey)
 	r.Get("/.well-known/openpgpkey/{domain}/hu/{hash}", wksHandler.GetPublicKey)
@@ -97,9 +98,6 @@ func main() {
 		r.Get("/api/auth/logout", authHandler.LogoutAll)
 		r.Get("/api/vault", vaultHandler.GetVault)
 		r.Post("/api/vault", vaultHandler.SyncVault)
-		r.Get("/api/vault/tree", treeHandler.GetTree)
-		r.Post("/api/vault/tree", treeHandler.SaveTree)
-		r.Delete("/api/vault/tree", treeHandler.DeleteTree)
 		r.Delete("/api/vault/cache", vaultHandler.ClearMessageCache)
 		r.Delete("/api/vault/cache/messages", vaultHandler.DeleteCachedMessages)
 		r.Post("/api/bridge/secret", bridgeHandler.PushSecret)
@@ -116,6 +114,9 @@ func main() {
 		r.Put("/api/recovery-vault/master-key", recoveryVaultHandler.UpsertMasterKey)
 		r.Get("/api/logs", logHandler.ListUserLogs)
 		r.Post("/api/logs/{id}/cancel-recovery", logHandler.CancelRecoveryRequestLog)
+
+		r.Get("/api/auth/cryptpad/activate", cryptpadHandler.ActivateCryptpad)
+		r.Get("/api/auth/cryptpad/info", cryptpadHandler.GetCryptpadSessionData)
 	})
 
 	// Internal routes
@@ -139,6 +140,8 @@ func main() {
 		r.Post("/api/internal/recovery-vault/words", recoveryVaultHandler.GetWordsRecovery)
 		r.Post("/api/internal/recovery-vault/keys", recoveryVaultHandler.InternalAddRecoveryKeys)
 		r.Post("/api/internal/recovery-vault/hash", recoveryVaultHandler.HasRecoveryKeyByHash)
+
+		r.Get("/api/internal/users", userHandler.ListUsers)
 	})
 
 	// 4. Start server

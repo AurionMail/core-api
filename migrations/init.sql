@@ -13,7 +13,10 @@ CREATE INDEX IF NOT EXISTS idx_users_wkd_hash ON users(wkd_hash);
 ALTER TABLE users 
     ADD COLUMN IF NOT EXISTS opaque_record TEXT,
     ADD COLUMN IF NOT EXISTS state TEXT DEFAULT 'active',
-    ADD COLUMN IF NOT EXISTS unlock_code TEXT;
+    ADD COLUMN IF NOT EXISTS unlock_code TEXT,
+    ADD COLUMN IF NOT EXISTS cp_sso_seed TEXT,
+    ADD column IF NOT EXISTS cp_public_key TEXT,
+    ADD column IF NOT EXISTS cp_block TEXT;
 
 CREATE TABLE IF NOT EXISTS user_vault (
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -95,3 +98,6 @@ CREATE TABLE IF NOT EXISTS logs (
     data TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+/* Remove user_tree table in favor of new cryptpad plugin. There is no need anymore to backup the user tree*/
+DROP TABLE IF EXISTS user_tree;

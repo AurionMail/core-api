@@ -147,7 +147,7 @@ func (m *CryptPadManager) findUserRandomKey(pseudo string) (string, error) {
 	}
 
 	if foundPath == "" {
-		return "", fmt.Errorf("aucun fichier utilisateur trouvé contenant %s", needle)
+		return "", fmt.Errorf("no user file found containing %s", needle)
 	}
 
 	baseName := filepath.Base(foundPath)

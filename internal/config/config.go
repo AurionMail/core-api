@@ -23,6 +23,7 @@ type Config struct {
 	CryptPadDataDir string
 	MailDomain      string
 	SessionTime     string
+	MaxDiskQuota    uint64
 }
 
 func Load() (*Config, error) {
@@ -60,13 +61,24 @@ func Load() (*Config, error) {
 		JMAPToken:       getEnv("STALWART_JMAP_TOKEN", ""),
 		CryptPadDataDir: getEnv("CRYPTPAD_DATA_DIR", "/var/lib/cryptpad"),
 		MailDomain:      getEnv("MAIL_DOMAIN", "example.org"),
-		SessionTime:     getEnv("SESSION_TIME", "744"), // Default to 31 days in hours
+		SessionTime:     getEnv("SESSION_TIME", "744"),     // Default to 31 days in hours
+		MaxDiskQuota:    getEnvUint64("MAX_DISK_QUOTA", 0), // Default to disabled
 	}, nil
 }
 
 func getEnv(key, fallback string) string {
 	if value, exists := os.LookupEnv(key); exists {
 		return value
+	}
+	return fallback
+}
+func getEnvUint64(key string, fallback uint64) uint64 {
+	if value, exists := os.LookupEnv(key); exists {
+		var parsed uint64
+		_, err := fmt.Sscanf(value, "%d", &parsed)
+		if err == nil {
+			return parsed
+		}
 	}
 	return fallback
 }
